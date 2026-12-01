@@ -1,238 +1,232 @@
-import { type FastifyPluginAsyncZod } from "fastify-type-provider-zod";
-import { type FastifyRequest, type FastifyReply } from "fastify";
+import type { FastifyReply } from "fastify";
+import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import {
-  AuthGetQuerySchema,
-  AuthMeGetResponseSchema,
-} from "@repo/types/endpoints/auth";
-import z from "zod";
-import { HttpErrorSchema, ResponseMessageSchema } from "@repo/types/commons";
+  deleteAuthSchema,
+  getAuthSchema,
+  getCallbackSchema,
+  getMeSchema,
+  getRefreshSchema,
+} from "./auth.schemas.js";
 
-const cookieOptions = {
+const COOKIE_DOMAIN_PATH = {
+  domain: "app.system.local",
+  path: "/",
+} as const;
+
+const COOKIE_OPTIONS = {
+  ...COOKIE_DOMAIN_PATH,
   httpOnly: true,
   secure: true,
   sameSite: "lax" as const,
-  domain: "app.system.local",
-  path: "/",
 };
 
+const REDIRECT_COOKIE_MAX_AGE = 10 * 60; // 10 minutes
+const ACCESS_TOKEN_FALLBACK_MAX_AGE = 15 * 60; // 15 minutes
+const REFRESH_TOKEN_FALLBACK_MAX_AGE = 24 * 60 * 60; // 1 day
+
+function isAllowedRedirectUrl(
+  redirectTo: string,
+  allowedOrigins: string[],
+): boolean {
+  try {
+    return allowedOrigins.includes(new URL(redirectTo).origin);
+  } catch {
+    return false;
+  }
+}
+
+type OAuthTokenPayload = {
+  access_token?: unknown;
+  refresh_token?: unknown;
+  expires_in?: unknown;
+  refresh_expires_in?: unknown;
+};
+
+function setSessionCookies(
+  reply: FastifyReply,
+  rawToken: OAuthTokenPayload,
+): boolean {
+  const accessToken = rawToken.access_token;
+  if (typeof accessToken !== "string" || !accessToken) {
+    return false;
+  }
+
+  const accessMaxAge =
+    typeof rawToken.expires_in === "number" && rawToken.expires_in > 0
+      ? rawToken.expires_in
+      : ACCESS_TOKEN_FALLBACK_MAX_AGE;
+
+  reply.setCookie("access_token", accessToken, {
+    ...COOKIE_OPTIONS,
+    maxAge: accessMaxAge,
+  });
+
+  const refreshToken = rawToken.refresh_token;
+  if (typeof refreshToken === "string" && refreshToken) {
+    const refreshMaxAge =
+      typeof rawToken.refresh_expires_in === "number" &&
+      rawToken.refresh_expires_in > 0
+        ? rawToken.refresh_expires_in
+        : REFRESH_TOKEN_FALLBACK_MAX_AGE;
+
+    reply.setCookie("refresh_token", refreshToken, {
+      ...COOKIE_OPTIONS,
+      maxAge: refreshMaxAge,
+    });
+  }
+
+  return true;
+}
+
 const authRoutes: FastifyPluginAsyncZod = async (fastify) => {
-  fastify.get(
-    "",
-    {
-      schema: {
-        summary: "Starts Keycloak login",
-        description:
-          "Initiates the OAuth2 authorization flow by redirecting the user to Keycloak.",
-        tags: ["Auth"],
-        querystring: AuthGetQuerySchema,
-        response: {
-          302: z.null().describe("Redirect (Found) to Keycloak login page"),
-        },
-      },
-    },
-    async (request, reply) => {
+  // ==========================================
+  // GET / (Start OAuth2 Login)
+  // ==========================================
+  fastify.get("", { schema: getAuthSchema }, async (request, reply) => {
+    try {
       const url = await fastify.keycloakOAuth2.generateAuthorizationUri(
         request,
         reply,
       );
-      const redirectTo = request.query.redirectTo;
+      const { redirectTo } = request.query;
 
-      const allowedOrigins = fastify.config.CORS_ORIGIN;
+      reply.clearCookie("redirect_to", COOKIE_DOMAIN_PATH);
 
-      reply.clearCookie("redirect_to", {
-        domain: "app.system.local",
-        path: "/",
-      });
-
-      if (redirectTo && allowedOrigins.includes(new URL(redirectTo).origin)) {
+      if (
+        redirectTo &&
+        isAllowedRedirectUrl(redirectTo, fastify.config.CORS_ORIGIN)
+      ) {
         reply.setCookie("redirect_to", redirectTo, {
-          ...cookieOptions,
-          maxAge: 60 * 60 * 24 * 365 * 10,
+          ...COOKIE_OPTIONS,
+          maxAge: REDIRECT_COOKIE_MAX_AGE,
         });
       }
 
       return reply.redirect(url);
-    },
-  );
+    } catch (error) {
+      request.log.error({ err: error }, "Failed to initiate OAuth2 login");
+      return reply.internalServerError("Failed to initiate authentication");
+    }
+  });
 
-  fastify.delete(
-    "",
-    {
-      schema: {
-        summary: "Logout user",
-        description:
-          "Clears the user's access and refresh cookies from the browser.",
-        tags: ["Auth"],
-        response: {
-          200: ResponseMessageSchema,
-        },
-      },
-    },
-    async (request: FastifyRequest, reply: FastifyReply) => {
-      const refreshToken = request.cookies.refresh_token;
+  // ==========================================
+  // DELETE / (Logout)
+  // ==========================================
+  fastify.delete("", { schema: deleteAuthSchema }, async (request, reply) => {
+    const refreshToken = request.cookies.refresh_token;
 
-      if (refreshToken) {
-        try {
-          const tokenObj = fastify.keycloakOAuth2.oauth2.createToken({
-            refresh_token: refreshToken,
-          });
+    if (refreshToken) {
+      try {
+        const tokenObj = fastify.keycloakOAuth2.oauth2.createToken({
+          refresh_token: refreshToken,
+        });
 
-          await tokenObj.revoke("refresh_token");
-        } catch (error) {
-          request.log.warn(
-            `Falha ao revogar token no Keycloak durante o logout: ${error}`,
-          );
-        }
+        await tokenObj.revoke("refresh_token");
+      } catch (error) {
+        request.log.warn(
+          { err: error },
+          "Failed to revoke refresh token in Keycloak during logout",
+        );
       }
+    }
 
-      reply.clearCookie("access_token", {
-        domain: "app.system.local",
-        path: "/",
-      });
+    reply.clearCookie("access_token", COOKIE_DOMAIN_PATH);
+    reply.clearCookie("refresh_token", COOKIE_DOMAIN_PATH);
 
-      reply.clearCookie("refresh_token", {
-        domain: "app.system.local",
-        path: "/",
-      });
+    return { message: "ok" };
+  });
 
-      return { message: "ok" };
-    },
-  );
-
+  // ==========================================
+  // GET /callback (OAuth2 Callback)
+  // ==========================================
   fastify.get(
     "/callback",
-    {
-      schema: {
-        summary: "Keycloak OAuth2 Callback",
-        description:
-          "Handles the callback from Keycloak, sets secure cookies, and redirects the user back to the application.",
-        tags: ["Auth"],
-        response: {
-          200: ResponseMessageSchema,
-          302: z.null().describe("Redirects to the originally requested URL"),
-          401: HttpErrorSchema,
-        },
-      },
-    },
-    async (request: FastifyRequest, reply: FastifyReply) => {
+    { schema: getCallbackSchema },
+    async (request, reply) => {
+      const redirectTo = request.cookies.redirect_to;
+      reply.clearCookie("redirect_to", COOKIE_DOMAIN_PATH);
+
       try {
-        const token =
+        const result =
           await fastify.keycloakOAuth2.getAccessTokenFromAuthorizationCodeFlow(
             request,
           );
 
-        reply.setCookie("access_token", token.token.access_token as string, {
-          ...cookieOptions,
-          maxAge: (token.token.expires_in as number) || 15 * 60, // 15 min
-        });
-
-        if (token.token.refresh_token) {
-          reply.setCookie(
-            "refresh_token",
-            token.token.refresh_token as string,
-            {
-              ...cookieOptions,
-              maxAge: 1 * 24 * 60 * 60, // 1 day
-            },
-          );
+        if (!setSessionCookies(reply, result.token)) {
+          return reply.unauthorized("Invalid token response from provider");
         }
 
-        const redirectTo = request.cookies.redirect_to;
-
-        if (!redirectTo) {
+        if (
+          !redirectTo ||
+          !isAllowedRedirectUrl(redirectTo, fastify.config.CORS_ORIGIN)
+        ) {
           return reply.status(200).send({ message: "ok" });
         }
 
         return reply.redirect(redirectTo);
-      } catch (err) {
-        request.log.error(err);
+      } catch (error) {
+        request.log.error({ err: error }, "Failed to complete OAuth2 callback");
         return reply.unauthorized();
       }
     },
   );
 
+  // ==========================================
+  // GET /refresh (Refresh Access Token)
+  // ==========================================
   fastify.get(
     "/refresh",
-    {
-      schema: {
-        summary: "Refresh Access Token",
-        description:
-          "Uses the HTTP-only refresh token cookie to obtain a new access token from Keycloak.",
-        tags: ["Auth"],
-        response: {
-          200: ResponseMessageSchema,
-          401: HttpErrorSchema,
-        },
-      },
-    },
+    { schema: getRefreshSchema },
     async (request, reply) => {
+      const refreshToken = request.cookies.refresh_token;
+
+      if (!refreshToken) {
+        return reply.unauthorized();
+      }
+
       try {
-        const refreshToken = request.cookies.refresh_token;
-
-        if (!refreshToken) {
-          return reply.unauthorized();
-        }
-
         const tokenObj = await fastify.keycloakOAuth2.oauth2
           .createToken({
             refresh_token: refreshToken,
           })
           .refresh();
 
-        reply.setCookie("access_token", tokenObj.token.access_token as string, {
-          ...cookieOptions,
-          maxAge: tokenObj.token.expires_in as number,
-        });
-
-        if (tokenObj.token.refresh_token) {
-          reply.setCookie(
-            "refresh_token",
-            tokenObj.token.refresh_token as string,
-            {
-              ...cookieOptions,
-              maxAge:
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                (tokenObj.token as any).refresh_expires_in || 1 * 24 * 60 * 60,
-            },
-          );
+        if (!setSessionCookies(reply, tokenObj.token)) {
+          return reply.unauthorized();
         }
 
         return { message: "ok" };
       } catch (error) {
-        request.log.error(error);
+        request.log.error({ err: error }, "Failed to refresh access token");
         return reply.unauthorized();
       }
     },
   );
 
+  // ==========================================
+  // GET /me (Get Current User Profile)
+  // ==========================================
   fastify.get(
     "/me",
     {
       onRequest: [fastify.authenticate],
-      schema: {
-        summary: "Get Current User",
-        description:
-          "Returns the profile information and roles of the currently authenticated user.",
-        tags: ["Auth"],
-        response: {
-          200: AuthMeGetResponseSchema,
-          401: HttpErrorSchema,
-        },
-      },
+      schema: getMeSchema,
     },
-    async (request) => {
-      const user = request.user!;
+    async (request, reply) => {
+      if (!request.user) {
+        return reply.unauthorized();
+      }
 
-      const response = {
+      const { user } = request;
+
+      return {
         id: user.sub,
         name: user.name,
         username: user.preferred_username,
         email: user.email,
-        roles: user.realm_access?.roles || [],
-        groups: user.groups || [],
+        roles: user.realm_access?.roles ?? [],
+        groups: user.groups ?? [],
       };
-
-      return response;
     },
   );
 };

@@ -1,8 +1,5 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
-import {
-  DynsecError,
-  type GroupDetails,
-} from "fastify-mosquitto-dynsec";
+import { DynsecError, type GroupDetails } from "fastify-mosquitto-dynsec";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   formatClientDetails,
