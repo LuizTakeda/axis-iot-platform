@@ -1,10 +1,7 @@
 import { httpErrors } from "@fastify/sensible";
 import { type FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  buildAuthenticateAdminMock,
-  buildTestApp,
-} from "@/test/build-test-app.js";
+import { buildAuthMock, buildTestApp } from "@/test/build-test-app.js";
 import contextFileRoutes from "./context-file.routes.js";
 
 const BASE_URL = "/api/fiware/context-file";
@@ -24,7 +21,7 @@ const SAMPLE_CONTEXT_RECORD = {
 describe(BASE_URL, () => {
   let app: FastifyInstance;
 
-  const mockAuthAdmin = buildAuthenticateAdminMock();
+  const mockAuth = buildAuthMock();
   const mockFindUnique = vi.fn();
   const mockUpsert = vi.fn();
   const mockDelete = vi.fn();
@@ -34,7 +31,7 @@ describe(BASE_URL, () => {
 
     app = await buildTestApp();
 
-    app.decorate("authenticateAdmin", mockAuthAdmin);
+    app.decorate("auth", mockAuth);
     app.decorate("prisma", {
       fiwareContextFile: {
         findUnique: mockFindUnique,
@@ -52,10 +49,27 @@ describe(BASE_URL, () => {
   });
 
   describe("GET", () => {
-    it("blocks requests when authenticateAdmin rejects with forbidden", async () => {
-      mockAuthAdmin.mockImplementationOnce(async (_req, reply) => {
-        return reply.forbidden();
+    it("blocks requests when auth.verify rejects with unauthorized", async () => {
+      mockAuth.verify.mockImplementationOnce(async (_req, reply) => {
+        return reply.unauthorized();
       });
+
+      const res = await app.inject({
+        method: "GET",
+        url: BASE_URL,
+      });
+
+      expect(mockAuth.requireRoleHandler).not.toHaveBeenCalled();
+      expect(mockFindUnique).not.toHaveBeenCalled();
+      expect(res.statusCode).toBe(httpErrors.unauthorized().statusCode);
+    });
+
+    it("blocks requests when auth.requireRole rejects with forbidden", async () => {
+      mockAuth.requireRoleHandler.mockImplementationOnce(
+        async (_req, reply) => {
+          return reply.forbidden();
+        },
+      );
 
       const res = await app.inject({
         method: "GET",
@@ -74,7 +88,8 @@ describe(BASE_URL, () => {
         url: BASE_URL,
       });
 
-      expect(mockAuthAdmin).toHaveBeenCalledOnce();
+      expect(mockAuth.verify).toHaveBeenCalledOnce();
+      expect(mockAuth.requireRoleHandler).toHaveBeenCalledOnce();
       expect(mockFindUnique).toHaveBeenCalledWith({
         where: { name: "global" },
       });
@@ -113,10 +128,12 @@ describe(BASE_URL, () => {
   });
 
   describe("POST", () => {
-    it("blocks requests when authenticateAdmin rejects with forbidden", async () => {
-      mockAuthAdmin.mockImplementationOnce(async (_req, reply) => {
-        return reply.forbidden();
-      });
+    it("blocks requests when auth.requireRole rejects with forbidden", async () => {
+      mockAuth.requireRoleHandler.mockImplementationOnce(
+        async (_req, reply) => {
+          return reply.forbidden();
+        },
+      );
 
       const res = await app.inject({
         method: "POST",
@@ -136,7 +153,8 @@ describe(BASE_URL, () => {
         payload: { file: SAMPLE_CONTEXT_RECORD.file },
       });
 
-      expect(mockAuthAdmin).toHaveBeenCalledOnce();
+      expect(mockAuth.verify).toHaveBeenCalledOnce();
+      expect(mockAuth.requireRoleHandler).toHaveBeenCalledOnce();
       expect(mockUpsert).toHaveBeenCalledWith({
         where: { name: "global" },
         create: {
@@ -179,10 +197,12 @@ describe(BASE_URL, () => {
   });
 
   describe("DELETE", () => {
-    it("blocks requests when authenticateAdmin rejects with forbidden", async () => {
-      mockAuthAdmin.mockImplementationOnce(async (_req, reply) => {
-        return reply.forbidden();
-      });
+    it("blocks requests when auth.requireRole rejects with forbidden", async () => {
+      mockAuth.requireRoleHandler.mockImplementationOnce(
+        async (_req, reply) => {
+          return reply.forbidden();
+        },
+      );
 
       const res = await app.inject({
         method: "DELETE",
@@ -202,7 +222,8 @@ describe(BASE_URL, () => {
         url: BASE_URL,
       });
 
-      expect(mockAuthAdmin).toHaveBeenCalledOnce();
+      expect(mockAuth.verify).toHaveBeenCalledOnce();
+      expect(mockAuth.requireRoleHandler).toHaveBeenCalledOnce();
       expect(mockFindUnique).toHaveBeenCalledWith({
         where: { name: "global" },
       });

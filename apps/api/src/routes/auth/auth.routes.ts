@@ -209,24 +209,17 @@ const authRoutes: FastifyPluginAsyncZod = async (fastify) => {
   fastify.get(
     "/me",
     {
-      onRequest: [fastify.authenticate],
+      onRequest: [fastify.auth.verify],
       schema: getMeSchema,
     },
     async (request, reply) => {
-      if (!request.user) {
+      const { user } = request;
+
+      if (!user) {
         return reply.unauthorized();
       }
 
-      const { user } = request;
-
-      return {
-        id: user.sub,
-        name: user.name,
-        username: user.preferred_username,
-        email: user.email,
-        roles: user.realm_access?.roles ?? [],
-        groups: user.groups ?? [],
-      };
+      return user;
     },
   );
 };

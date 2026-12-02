@@ -11,9 +11,14 @@ import {
   getRoleNamesSchema,
   getRolesSchema,
 } from "./role.schemas.js";
+import { AuthRoles } from "@/plugins/auth/auth.types.js";
 
 const roleRoutes: FastifyPluginAsyncZod = async (fastify) => {
-  fastify.addHook("onRequest", fastify.authenticateAdmin);
+  fastify.addHook("onRequest", fastify.auth.verify);
+  fastify.addHook(
+    "onRequest",
+    fastify.auth.requireRole([AuthRoles.SYSTEM_ADMIN]),
+  );
 
   // ==========================================
   // GET / (List Roles)

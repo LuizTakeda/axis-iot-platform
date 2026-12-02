@@ -1,12 +1,7 @@
 import { fastifySSE } from "@fastify/sse";
 import { type FastifyInstance, type HTTPMethods } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import {
-  buildAuthenticateAdminMock,
-  buildAuthenticateFiwareTenantAccessMock,
-  buildAuthenticateMock,
-  buildTestApp,
-} from "@/test/build-test-app.js";
+import { buildAuthMock, buildTestApp } from "@/test/build-test-app.js";
 import apiRoutes from "./index.js";
 
 const BASE_URL = "/api";
@@ -22,6 +17,7 @@ const EXPECTED_ROUTES: Array<[HTTPMethods, string]> = [
   ["GET", "/api/auth/refresh"],
   ["GET", "/api/auth/me"],
   ["GET", "/api/auth/fiware/tenant-access"],
+  ["GET", "/api/auth/fiware/admin-and-tenant-access"],
 
   // FIWARE
   ["GET", "/api/fiware/context-file"],
@@ -73,12 +69,7 @@ describe("apiRoutes (/api)", () => {
     app = await buildTestApp();
 
     await app.register(fastifySSE);
-    app.decorate("authenticate", buildAuthenticateMock());
-    app.decorate("authenticateAdmin", buildAuthenticateAdminMock());
-    app.decorate(
-      "authenticateFiwareTenantAccess",
-      buildAuthenticateFiwareTenantAccessMock(),
-    );
+    app.decorate("auth", buildAuthMock());
 
     await app.register(apiRoutes, { prefix: BASE_URL });
     await app.ready();
