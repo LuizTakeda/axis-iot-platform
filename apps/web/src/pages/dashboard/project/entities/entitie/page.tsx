@@ -108,8 +108,19 @@ function toNumeric(val: unknown): number | null {
   return null;
 }
 
+function extractTemporalTupleList(
+  obj: Record<string, unknown>,
+): unknown[] | null {
+  for (const field of ["values", "objects", "valueLists", "objectLists"]) {
+    if (Array.isArray(obj[field])) {
+      return obj[field] as unknown[];
+    }
+  }
+  return null;
+}
+
 /**
- * Parses both NGSI-LD "temporalValues" simplified format and normalized temporal format.
+ * Parses both NGSI-LD v1.9 `format=temporalValues` simplified format and normalized temporal format.
  */
 function parseTemporalEntity(
   temporalEntity: Record<string, unknown> | null | undefined,
@@ -126,24 +137,47 @@ function parseTemporalEntity(
     const points: TemporalDataPoint[] = [];
     let unit = knownUnits.get(shortName) || knownUnits.get(key);
 
-    // Case 1: Simplified temporalValues format -> { type: "Property", values: [[val, timestamp], ...] }
-    if (
-      rawAttr &&
-      typeof rawAttr === "object" &&
-      !Array.isArray(rawAttr) &&
-      "values" in rawAttr &&
-      Array.isArray((rawAttr as Record<string, unknown>).values)
-    ) {
+    // Case 1: Simplified temporalValues format -> { type: "Property" | "Relationship", values/objects: [[val, timestamp], ...] }
+    if (rawAttr && typeof rawAttr === "object" && !Array.isArray(rawAttr)) {
       const attrObj = rawAttr as Record<string, unknown>;
       if (typeof attrObj.unitCode === "string" && !unit) {
         unit = attrObj.unitCode;
       }
-      const valuesArr = attrObj.values as unknown[];
+      const tupleList = extractTemporalTupleList(attrObj);
 
-      for (const item of valuesArr) {
-        if (Array.isArray(item) && item.length >= 2) {
-          const rawVal = item[0];
-          const rawTs = String(item[1]);
+      if (tupleList) {
+        for (const item of tupleList) {
+          if (Array.isArray(item) && item.length >= 2) {
+            const rawVal = item[0];
+            const rawTs = String(item[1]);
+            const timeMs = Date.parse(rawTs);
+            if (!Number.isNaN(timeMs)) {
+              points.push({
+                timestamp: rawTs,
+                timeMs,
+                value:
+                  typeof rawVal === "object"
+                    ? JSON.stringify(rawVal)
+                    : (rawVal as number | string | boolean),
+                numericValue: toNumeric(rawVal),
+              });
+            }
+          }
+        }
+      } else {
+        // Case 3: Single normalized Property/Relationship instance object
+        const rawVal =
+          "value" in attrObj
+            ? attrObj.value
+            : "object" in attrObj
+              ? attrObj.object
+              : undefined;
+        const rawTs =
+          (typeof attrObj.observedAt === "string" && attrObj.observedAt) ||
+          (typeof attrObj.modifiedAt === "string" && attrObj.modifiedAt) ||
+          (typeof attrObj.createdAt === "string" && attrObj.createdAt);
+
+        if (rawVal !== undefined && rawTs) {
           const timeMs = Date.parse(rawTs);
           if (!Number.isNaN(timeMs)) {
             points.push({
@@ -168,8 +202,9 @@ function parseTemporalEntity(
           if (typeof instObj.unitCode === "string" && !unit) {
             unit = instObj.unitCode;
           }
-          if ("values" in instObj && Array.isArray(instObj.values)) {
-            for (const item of instObj.values as unknown[]) {
+          const tupleList = extractTemporalTupleList(instObj);
+          if (tupleList) {
+            for (const item of tupleList) {
               if (Array.isArray(item) && item.length >= 2) {
                 const rawVal = item[0];
                 const rawTs = String(item[1]);
@@ -217,35 +252,6 @@ function parseTemporalEntity(
         }
       }
     }
-    // Case 3: Single normalized Property instance object
-    else if (rawAttr && typeof rawAttr === "object") {
-      const instObj = rawAttr as Record<string, unknown>;
-      const rawVal =
-        "value" in instObj
-          ? instObj.value
-          : "object" in instObj
-            ? instObj.object
-            : undefined;
-      const rawTs =
-        (typeof instObj.observedAt === "string" && instObj.observedAt) ||
-        (typeof instObj.modifiedAt === "string" && instObj.modifiedAt) ||
-        (typeof instObj.createdAt === "string" && instObj.createdAt);
-
-      if (rawVal !== undefined && rawTs) {
-        const timeMs = Date.parse(rawTs);
-        if (!Number.isNaN(timeMs)) {
-          points.push({
-            timestamp: rawTs,
-            timeMs,
-            value:
-              typeof rawVal === "object"
-                ? JSON.stringify(rawVal)
-                : (rawVal as number | string | boolean),
-            numericValue: toNumeric(rawVal),
-          });
-        }
-      }
-    }
 
     // Sort chronologically ascending
     points.sort((a, b) => a.timeMs - b.timeMs);
@@ -277,7 +283,7 @@ async function fetchTemporalEntity(params: {
     searchParams.set("endTimeAt", params.endTimeAt);
   }
   searchParams.set("timeproperty", params.timeproperty);
-  searchParams.set("options", "temporalValues");
+  searchParams.set("format", "temporalValues");
   if (params.lastN && params.lastN > 0) {
     searchParams.set("lastN", String(params.lastN));
   }
@@ -782,7 +788,7 @@ export default function ProjectEntityTelemetryPage() {
     };
   }, [preset, customStart, customEnd, referenceNow]);
 
-  // 2. Fetch Temporal Entity Evolution from Mintaka / Orion-LD TRoE
+  // 2. Fetch Temporal Entity Evolution from Orion-LD TRoE
   const {
     data: temporalEntity,
     isLoading: isTemporalLoading,
@@ -1271,7 +1277,7 @@ export default function ProjectEntityTelemetryPage() {
               </p>
               <p className="text-xs text-muted-foreground font-mono">
                 {(temporalError as { message?: string })?.message ||
-                  "Make sure Mintaka / TimescaleDB is running and reachable."}
+                  "Make sure Orion-LD / TimescaleDB is running and reachable."}
               </p>
               <Button variant="outline" size="sm" onClick={handleRefreshAll}>
                 Try Again

@@ -16,7 +16,6 @@ services:
     depends_on:
       - keycloak
       - orion-ld
-      - mintaka
       - json-iot-agent
     networks:
       default:
@@ -55,7 +54,7 @@ services:
       - mongo-db
 
   orion-ld:
-    image: fiware/orion-ld:1.12.0
+    image: fiware/orion-ld:1.13.0
     hostname: orion-ld
     environment:
       - ORIONLD_MONGO_HOST=mongo-db
@@ -69,22 +68,6 @@ services:
     depends_on:
       mongo-db:
         condition: service_healthy
-      timescale-db:
-        condition: service_healthy
-
-  mintaka:
-    image: fiware/mintaka:0.6.18
-    hostname: mintaka
-    expose:
-      - "8080"
-    environment:
-      - DATASOURCES_DEFAULT_HOST=timescale-db
-      - DATASOURCES_DEFAULT_PORT=5432
-      - DATASOURCES_DEFAULT_USERNAME=orion
-      - DATASOURCES_DEFAULT_PASSWORD=123
-      - DATASOURCES_DEFAULT_DATABASE=orion
-      - DATASOURCES_DEFAULT_MAXIMUM_POOL_SIZE=10
-    depends_on:
       timescale-db:
         condition: service_healthy
 
