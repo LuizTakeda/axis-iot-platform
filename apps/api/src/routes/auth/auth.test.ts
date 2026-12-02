@@ -1,10 +1,7 @@
 import { httpErrors } from "@fastify/sensible";
 import { type FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  buildAuthenticateMock,
-  buildTestApp,
-} from "@/test/build-test-app.js";
+import { buildAuthMock, buildTestApp } from "@/test/build-test-app.js";
 import authRoutes from "./auth.routes.js";
 
 const BASE_URL = "/api/auth";
@@ -15,7 +12,7 @@ const KEYCLOAK_LOGIN_URL =
 describe(BASE_URL, () => {
   let app: FastifyInstance;
 
-  const mockAuthenticate = buildAuthenticateMock();
+  const mockAuth = buildAuthMock();
   const mockRevoke = vi.fn();
   const mockRefresh = vi.fn();
   const mockCreateToken = vi.fn(() => ({
@@ -33,7 +30,7 @@ describe(BASE_URL, () => {
     app.decorate("config", {
       CORS_ORIGIN: [ALLOWED_ORIGIN],
     } as FastifyInstance["config"]);
-    app.decorate("authenticate", mockAuthenticate);
+    app.decorate("auth", mockAuth);
     app.decorate("keycloakOAuth2", {
       generateAuthorizationUri: mockGenerateAuthorizationUri,
       getAccessTokenFromAuthorizationCodeFlow:
@@ -152,12 +149,12 @@ describe(BASE_URL, () => {
       expect(res.statusCode).toBe(200);
       expect(res.json()).toEqual({ message: "ok" });
 
-      expect(
-        res.cookies.find((c) => c.name === "access_token")?.value,
-      ).toBe("");
-      expect(
-        res.cookies.find((c) => c.name === "refresh_token")?.value,
-      ).toBe("");
+      expect(res.cookies.find((c) => c.name === "access_token")?.value).toBe(
+        "",
+      );
+      expect(res.cookies.find((c) => c.name === "refresh_token")?.value).toBe(
+        "",
+      );
     });
 
     it("still clears cookies and returns 200 when Keycloak revocation throws", async () => {
@@ -174,9 +171,9 @@ describe(BASE_URL, () => {
       expect(mockRevoke).toHaveBeenCalledOnce();
       expect(res.statusCode).toBe(200);
       expect(res.json()).toEqual({ message: "ok" });
-      expect(
-        res.cookies.find((c) => c.name === "access_token")?.value,
-      ).toBe("");
+      expect(res.cookies.find((c) => c.name === "access_token")?.value).toBe(
+        "",
+      );
     });
 
     it("clears cookies without calling Keycloak when refresh_token cookie is absent", async () => {
@@ -243,15 +240,13 @@ describe(BASE_URL, () => {
 
       expect(res.statusCode).toBe(302);
       expect(res.headers.location).toBe(redirectUrl);
-      expect(
-        res.cookies.find((c) => c.name === "access_token")?.maxAge,
-      ).toBe(300);
-      expect(
-        res.cookies.find((c) => c.name === "refresh_token")?.maxAge,
-      ).toBe(1800);
-      expect(
-        res.cookies.find((c) => c.name === "redirect_to")?.value,
-      ).toBe("");
+      expect(res.cookies.find((c) => c.name === "access_token")?.maxAge).toBe(
+        300,
+      );
+      expect(res.cookies.find((c) => c.name === "refresh_token")?.maxAge).toBe(
+        1800,
+      );
+      expect(res.cookies.find((c) => c.name === "redirect_to")?.value).toBe("");
     });
 
     it("returns 200 ok instead of redirecting when redirect_to cookie is disallowed or malformed", async () => {
@@ -302,9 +297,7 @@ describe(BASE_URL, () => {
       });
 
       expect(res.statusCode).toBe(httpErrors.unauthorized().statusCode);
-      expect(
-        res.cookies.find((c) => c.name === "redirect_to")?.value,
-      ).toBe("");
+      expect(res.cookies.find((c) => c.name === "redirect_to")?.value).toBe("");
     });
   });
 
@@ -387,8 +380,8 @@ describe(BASE_URL, () => {
   });
 
   describe("GET /me", () => {
-    it("blocks requests when authenticate hook rejects with 401", async () => {
-      mockAuthenticate.mockImplementationOnce(async (_req, reply) => {
+    it("blocks requests when auth.verify hook rejects with 401", async () => {
+      mockAuth.verify.mockImplementationOnce(async (_req, reply) => {
         return reply.unauthorized();
       });
 
@@ -410,13 +403,13 @@ describe(BASE_URL, () => {
     });
 
     it("returns 200 with authenticated user profile, roles, and groups", async () => {
-      mockAuthenticate.mockImplementationOnce(async (req) => {
+      mockAuth.verify.mockImplementationOnce(async (req) => {
         req.user = {
-          sub: "550e8400-e29b-41d4-a716-446655440000",
+          id: "550e8400-e29b-41d4-a716-446655440000",
           name: "Admin User",
-          preferred_username: "admin",
+          username: "admin",
           email: "admin@system.local",
-          realm_access: { roles: ["system-admin"] },
+          roles: ["system-admin"],
           groups: ["greenhouse"],
         };
       });
@@ -437,13 +430,15 @@ describe(BASE_URL, () => {
       });
     });
 
-    it("defaults roles and groups to empty arrays when omitted from token", async () => {
-      mockAuthenticate.mockImplementationOnce(async (req) => {
+    it("returns 200 when user has empty roles and groups arrays", async () => {
+      mockAuth.verify.mockImplementationOnce(async (req) => {
         req.user = {
-          sub: "550e8400-e29b-41d4-a716-446655440000",
+          id: "550e8400-e29b-41d4-a716-446655440000",
           name: "Viewer User",
-          preferred_username: "viewer",
+          username: "viewer",
           email: "viewer@system.local",
+          roles: [],
+          groups: [],
         };
       });
 

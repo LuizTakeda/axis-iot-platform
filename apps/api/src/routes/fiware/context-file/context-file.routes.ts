@@ -4,9 +4,14 @@ import {
   getContextSchema,
   postContextSchema,
 } from "./context-file.schemas.js";
+import { AuthRoles } from "@/plugins/auth/auth.types.js";
 
 const contextFileRoutes: FastifyPluginAsyncZod = async (fastify) => {
-  fastify.addHook("onRequest", fastify.authenticateAdmin);
+  fastify.addHook("onRequest", fastify.auth.verify);
+  fastify.addHook(
+    "onRequest",
+    fastify.auth.requireRole([AuthRoles.SYSTEM_ADMIN]),
+  );
 
   // ==========================================
   // GET (Get Global Context File)

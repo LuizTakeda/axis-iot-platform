@@ -20,16 +20,25 @@ export async function buildTestApp() {
   return app;
 }
 
-export function buildAuthenticateMock() {
-  return vi.fn<FastifyInstance["authenticate"]>(async () => {});
-}
+export function buildAuthMock() {
+  const verify = vi.fn<FastifyInstance["auth"]["verify"]>(async () => {});
 
-export function buildAuthenticateAdminMock() {
-  return vi.fn<FastifyInstance["authenticateAdmin"]>(async () => {});
-}
+  const requireRoleHandler = vi.fn<
+    ReturnType<FastifyInstance["auth"]["requireRole"]>
+  >(async () => {});
 
-export function buildAuthenticateFiwareTenantAccessMock() {
-  return vi.fn<FastifyInstance["authenticateFiwareTenantAccess"]>(
-    async () => {},
+  const requireRole = vi.fn<FastifyInstance["auth"]["requireRole"]>(
+    () => requireRoleHandler,
   );
+
+  const requireTenantAccess = vi.fn<
+    FastifyInstance["auth"]["requireTenantAccess"]
+  >(async () => {});
+
+  return {
+    verify,
+    requireRole,
+    requireRoleHandler,
+    requireTenantAccess,
+  };
 }

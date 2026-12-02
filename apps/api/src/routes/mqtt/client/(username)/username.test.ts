@@ -2,10 +2,7 @@ import { httpErrors } from "@fastify/sensible";
 import { type FastifyInstance } from "fastify";
 import { DynsecError } from "fastify-mosquitto-dynsec";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  buildAuthenticateAdminMock,
-  buildTestApp,
-} from "@/test/build-test-app.js";
+import { buildAuthMock, buildTestApp } from "@/test/build-test-app.js";
 import clientUsernameRoutes from "./username.routes.js";
 
 const BASE_PREFIX = "/api/mqtt/client/:username";
@@ -25,7 +22,7 @@ const SAMPLE_CLIENT = {
 describe(BASE_PREFIX, () => {
   let app: FastifyInstance;
 
-  const mockAuthAdmin = buildAuthenticateAdminMock();
+  const mockAuth = buildAuthMock();
   const mockClientApi = {
     get: vi.fn(),
     remove: vi.fn(),
@@ -44,7 +41,7 @@ describe(BASE_PREFIX, () => {
     app.decorate("config", {
       MQTT_BROKER_USERNAME: "broker-svc",
     } as FastifyInstance["config"]);
-    app.decorate("authenticateAdmin", mockAuthAdmin);
+    app.decorate("auth", mockAuth);
     app.decorate("dynsec", {
       client: mockClientApi,
     } as unknown as FastifyInstance["dynsec"]);
@@ -58,10 +55,27 @@ describe(BASE_PREFIX, () => {
   });
 
   describe("GET /:username", () => {
-    it("blocks requests when authenticateAdmin rejects with forbidden", async () => {
-      mockAuthAdmin.mockImplementationOnce(async (_req, reply) => {
-        return reply.forbidden();
+    it("blocks requests when auth.verify rejects with unauthorized", async () => {
+      mockAuth.verify.mockImplementationOnce(async (_req, reply) => {
+        return reply.unauthorized();
       });
+
+      const res = await app.inject({
+        method: "GET",
+        url: `${CLIENT_BASE}/sensor-01`,
+      });
+
+      expect(mockAuth.requireRoleHandler).not.toHaveBeenCalled();
+      expect(mockClientApi.get).not.toHaveBeenCalled();
+      expect(res.statusCode).toBe(httpErrors.unauthorized().statusCode);
+    });
+
+    it("blocks requests when auth.requireRole rejects with forbidden", async () => {
+      mockAuth.requireRoleHandler.mockImplementationOnce(
+        async (_req, reply) => {
+          return reply.forbidden();
+        },
+      );
 
       const res = await app.inject({
         method: "GET",

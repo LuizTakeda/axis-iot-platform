@@ -13,7 +13,7 @@ import {
 import { fastifySSE } from "@fastify/sse";
 import prismaPlugin from "@/plugins/prisma.js";
 import fastifySensible from "@fastify/sensible";
-import envPlugin from "@plugins/env.js";
+import envPlugin from "@/plugins/env/env.js";
 import oauth2Plugin from "@plugins/oauth2.js";
 import authPlugin from "@/plugins/auth/auth.js";
 import ngsiLdPlugin from "@/plugins/ngsi-ld/index.js";
