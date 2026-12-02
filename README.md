@@ -20,7 +20,7 @@ Objectives:
 ## Architecture
 
 <p align="center">
-  <img src="imgs/architecture.svg" alt="System Architecture" width="100%" />
+  <img src="docs/imgs/architecture.svg" alt="System Architecture" width="100%" />
 </p>
 
 Components:
