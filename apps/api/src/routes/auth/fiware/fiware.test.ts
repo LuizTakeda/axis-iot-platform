@@ -1,33 +1,27 @@
-import fastifySensible, { httpErrors } from "@fastify/sensible";
-import { fastify, type FastifyInstance } from "fastify";
+import { httpErrors } from "@fastify/sensible";
+import { type FastifyInstance } from "fastify";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  serializerCompiler,
-  validatorCompiler,
-  type ZodTypeProvider,
-} from "fastify-type-provider-zod";
-import { describe, expect, it, vi, afterEach, beforeEach } from "vitest";
-import type {} from "@plugins/auth/auth.js";
+  buildAuthenticateFiwareTenantAccessMock,
+  buildTestApp,
+} from "@/test/build-test-app.js";
 import fiwareRoutes from "./fiware.routes.js";
 
-describe("GET /api/auth/fiware/tenant-access", () => {
+const BASE_URL = "/api/auth/fiware";
+
+describe(BASE_URL, () => {
   let app: FastifyInstance;
 
-  const mockAuthFiware =
-    vi.fn<FastifyInstance["authenticateFiwareTenantAccess"]>();
+  const mockAuthFiware = buildAuthenticateFiwareTenantAccessMock();
 
   beforeEach(async () => {
     vi.clearAllMocks();
 
-    app = fastify().withTypeProvider<ZodTypeProvider>();
-    app.setValidatorCompiler(validatorCompiler);
-    app.setSerializerCompiler(serializerCompiler);
-
-    await app.register(fastifySensible);
+    app = await buildTestApp();
 
     app.decorate("authenticateFiwareTenantAccess", mockAuthFiware);
 
-    await app.register(fiwareRoutes, { prefix: "/api/auth/fiware" });
-
+    await app.register(fiwareRoutes, { prefix: BASE_URL });
     await app.ready();
   });
 
@@ -35,30 +29,47 @@ describe("GET /api/auth/fiware/tenant-access", () => {
     await app.close();
   });
 
-  it("calls authenticateFiwareTenantAccess and returns 200 ok when allowed", async () => {
-    mockAuthFiware.mockImplementationOnce(async () => {});
+  describe("GET /tenant-access", () => {
+    it("calls authenticateFiwareTenantAccess and returns 200 ok when allowed", async () => {
+      const res = await app.inject({
+        method: "GET",
+        url: `${BASE_URL}/tenant-access`,
+        headers: {
+          "ngsild-tenant": "greenhouse",
+        },
+      });
 
-    const res = await app.inject({
-      method: "GET",
-      url: "/api/auth/fiware/tenant-access",
+      expect(mockAuthFiware).toHaveBeenCalledOnce();
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual({ message: "ok" });
     });
 
-    expect(mockAuthFiware).toHaveBeenCalledOnce();
-    expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ message: "ok" });
-  });
+    it("returns 401 when authenticateFiwareTenantAccess rejects unauthenticated requests", async () => {
+      mockAuthFiware.mockImplementationOnce(async (_req, reply) => {
+        return reply.unauthorized();
+      });
 
-  it("blocks the request when authenticateFiwareTenantAccess rejects with forbidden", async () => {
-    mockAuthFiware.mockImplementationOnce(async (_req, reply) => {
-      return reply.forbidden("Missing FIWARE tenant header");
+      const res = await app.inject({
+        method: "GET",
+        url: `${BASE_URL}/tenant-access`,
+      });
+
+      expect(mockAuthFiware).toHaveBeenCalledOnce();
+      expect(res.statusCode).toBe(httpErrors.unauthorized().statusCode);
     });
 
-    const res = await app.inject({
-      method: "GET",
-      url: "/api/auth/fiware/tenant-access",
-    });
+    it("returns 403 when authenticateFiwareTenantAccess rejects unauthorized tenant access", async () => {
+      mockAuthFiware.mockImplementationOnce(async (_req, reply) => {
+        return reply.forbidden("Missing FIWARE tenant header");
+      });
 
-    expect(mockAuthFiware).toHaveBeenCalledOnce();
-    expect(res.statusCode).toBe(httpErrors.forbidden().statusCode);
+      const res = await app.inject({
+        method: "GET",
+        url: `${BASE_URL}/tenant-access`,
+      });
+
+      expect(mockAuthFiware).toHaveBeenCalledOnce();
+      expect(res.statusCode).toBe(httpErrors.forbidden().statusCode);
+    });
   });
 });

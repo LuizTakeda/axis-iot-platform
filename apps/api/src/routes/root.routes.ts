@@ -1,19 +1,12 @@
-import { type FastifyPluginAsync } from "fastify";
+import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
+import { getRootSchema } from "./root.schemas.js";
 
-const rootRoutes: FastifyPluginAsync = async (fastify) => {
-  fastify.get(
-    "/",
-    {
-      schema: {
-        tags: ["API Core"],
-      },
-    },
-    async () => {
-      return {
-        status: "ok",
-      };
-    },
-  );
+const rootRoutes: FastifyPluginAsyncZod = async (fastify) => {
+  fastify.get("/", { schema: getRootSchema }, async () => {
+    return {
+      status: "ok",
+    };
+  });
 };
 
 export default rootRoutes;
