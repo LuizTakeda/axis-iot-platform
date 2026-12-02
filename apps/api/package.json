@@ -5,7 +5,8 @@
   "main": "./dist/main.js",
   "scripts": {
     "dev": "NODE_TLS_REJECT_UNAUTHORIZED=0 tsx watch src/main.ts | pino-prettier",
-    "build": "pkgroll",
+    "build": "tsc --noEmit && pkgroll",
+    "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "generate": "prisma generate",
     "migrate": "prisma migrate dev",
