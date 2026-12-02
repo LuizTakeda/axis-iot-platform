@@ -25,10 +25,10 @@ export default fp(async (fastify) => {
     },
 
     discovery: {
-      issuer: `https://auth.system.local/realms/${fastify.config.KEYCLOAK_REALM}`,
+      issuer: `${fastify.config.KEYCLOAK_URL}/realms/${fastify.config.KEYCLOAK_REALM}`,
     },
 
-    callbackUri: "https://app.system.local/api/auth/callback",
+    callbackUri: `${fastify.config.API_BASE_URL}/api/auth/callback`,
     scope: ["openid", "profile", "email"],
 
     cookie: {

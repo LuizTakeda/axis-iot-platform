@@ -38,7 +38,7 @@ export interface KeycloakUserPayload extends JWTPayload {
 }
 
 export default fp(async (fastify: FastifyInstance) => {
-  const KEYCLOAK_ISSUER = `https://auth.system.local/realms/${fastify.config.KEYCLOAK_REALM}`;
+  const KEYCLOAK_ISSUER = `${fastify.config.KEYCLOAK_URL}/realms/${fastify.config.KEYCLOAK_REALM}`;
   const JWKS_URI = new URL(`${KEYCLOAK_ISSUER}/protocol/openid-connect/certs`);
 
   const JWKS = createRemoteJWKSet(JWKS_URI);
